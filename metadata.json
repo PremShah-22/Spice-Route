@@ -1,0 +1,6 @@
+{
+  "name": "SPICE ROUTE – Explore the World Through Food",
+  "description": "An interactive 3D culinary atlas, Gemini-powered kitchen intelligence engine, virtual culinary travel planner, and personal food passport across 20 global capitals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

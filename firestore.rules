@@ -1,0 +1,180 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLanguage(lang) {
+      return lang in [
+        'English', 'Hindi', 'Spanish', 'French', 'Arabic',
+        'Japanese', 'Portuguese', 'German', 'Mandarin Chinese', 'Gujarati'
+      ];
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 100));
+    }
+
+    // Validation blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'preferredLanguage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'homeCity', 'preferredLanguage',
+          'favoriteCuisines', 'pantryItems', 'discoveredDishes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('homeCity' in data) || (data.homeCity is string && data.homeCity.size() <= 80))
+        && data.preferredLanguage is string && isValidLanguage(data.preferredLanguage)
+        && (!('favoriteCuisines' in data) || isValidStringArray(data.favoriteCuisines, 20))
+        && (!('pantryItems' in data) || isValidStringArray(data.pantryItems, 40))
+        && (!('discoveredDishes' in data) || isValidStringArray(data.discoveredDishes, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedRecipe(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'regionId', 'origin', 'category', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'regionId', 'origin', 'category',
+          'prepTime', 'cookTime', 'language', 'caloriesPerServing',
+          'summary', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidId(data.regionId)
+        && data.origin is string && data.origin.size() >= 1 && data.origin.size() <= 80
+        && data.category in ['Signature', 'Trending', 'Street Food', 'Rare Traditional', 'AI Generated']
+        && (!('prepTime' in data) || (data.prepTime is string && data.prepTime.size() <= 40))
+        && (!('cookTime' in data) || (data.cookTime is string && data.cookTime.size() <= 40))
+        && (!('language' in data) || (data.language is string && data.language.size() <= 32))
+        && (!('caloriesPerServing' in data) || (data.caloriesPerServing is number && data.caloriesPerServing >= 0 && data.caloriesPerServing <= 10000))
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 600))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPassportStamp(data, userId, regionId) {
+      return data.keys().hasAll(['ownerId', 'regionId', 'regionName', 'country', 'stampedAt'])
+        && data.keys().hasOnly(['ownerId', 'regionId', 'regionName', 'country', 'note', 'stampedAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.regionId is string && data.regionId == regionId && isValidId(data.regionId)
+        && data.regionName is string && data.regionName.size() >= 1 && data.regionName.size() <= 80
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 64
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.stampedAt is timestamp;
+    }
+
+    function isValidShoppingItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'checked', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'quantity', 'aisle', 'checked', 'sourceDish', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (!('quantity' in data) || (data.quantity is string && data.quantity.size() <= 40))
+        && (!('aisle' in data) || (data.aisle is string && data.aisle.size() <= 40))
+        && data.checked is bool
+        && (!('sourceDish' in data) || (data.sourceDish is string && data.sourceDish.size() <= 100))
+        && data.createdAt is timestamp;
+    }
+
+    // Owner-only Personal Food Passport Profile
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'homeCity', 'preferredLanguage',
+          'favoriteCuisines', 'pantryItems', 'discoveredDishes', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(userId);
+
+      // Saved recipes subcollection
+      match /savedRecipes/{recipeId} {
+        allow get: if isOwner(userId) && isValidId(recipeId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(recipeId)
+          && isValidSavedRecipe(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(recipeId)
+          && isValidSavedRecipe(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().regionId == existing().regionId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'origin', 'category', 'prepTime', 'cookTime',
+            'language', 'caloriesPerServing', 'summary'
+          ]);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(recipeId);
+      }
+
+      // Culinary passport stamps subcollection
+      match /stamps/{regionId} {
+        allow get: if isOwner(userId) && isValidId(regionId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(regionId)
+          && isValidPassportStamp(incoming(), userId, regionId)
+          && incoming().stampedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(regionId)
+          && isValidPassportStamp(incoming(), userId, regionId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().regionId == existing().regionId
+          && incoming().stampedAt == existing().stampedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(regionId);
+      }
+
+      // Smart Kitchen shopping list subcollection
+      match /shoppingList/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(itemId)
+          && isValidShoppingItem(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(itemId)
+          && isValidShoppingItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'aisle', 'checked', 'sourceDish']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(itemId);
+      }
+    }
+  }
+}

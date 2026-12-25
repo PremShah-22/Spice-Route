@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Personal Food Passport profile and exploration preferences for an authenticated traveler.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Traveler display name shown on the passport cover.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "homeCity": {
+          "type": "string",
+          "description": "Optional home city or culinary origin.",
+          "maxLength": 80
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Preferred language for generated recipes.",
+          "enum": [
+            "English",
+            "Hindi",
+            "Spanish",
+            "French",
+            "Arabic",
+            "Japanese",
+            "Portuguese",
+            "German",
+            "Mandarin Chinese",
+            "Gujarati"
+          ]
+        },
+        "favoriteCuisines": {
+          "type": "array",
+          "description": "Up to 20 favorite culinary region identifiers."
+        },
+        "pantryItems": {
+          "type": "array",
+          "description": "Up to 40 current home pantry ingredient names."
+        },
+        "discoveredDishes": {
+          "type": "array",
+          "description": "Up to 100 discovered dish slugs recorded in the passport."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the passport was issued."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": ["ownerId", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "SavedRecipe": {
+      "title": "SavedRecipe",
+      "description": "A recipe bookmarked by the user into their Personal Food Passport.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Dish title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "regionId": {
+          "type": "string",
+          "description": "Associated culinary capital ID.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "origin": {
+          "type": "string",
+          "description": "Country or region name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Signature", "Trending", "Street Food", "Rare Traditional", "AI Generated"]
+        },
+        "prepTime": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cookTime": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "caloriesPerServing": {
+          "type": "number",
+          "description": "Approximate calories per serving."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "regionId", "origin", "category", "createdAt"]
+    },
+    "PassportStamp": {
+      "title": "PassportStamp",
+      "description": "A visa-style culinary stamp earned when exploring a region on the globe or in travel mode.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "regionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "regionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "country": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "stampedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "regionId", "regionName", "country", "stampedAt"]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "A grocery item generated in Smart Kitchen.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "quantity": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "aisle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "checked": {
+          "type": "boolean"
+        },
+        "sourceDish": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "checked", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only Personal Food Passport profile."
+    },
+    "/users/{userId}/savedRecipes/{recipeId}": {
+      "schema": { "$ref": "#/entities/SavedRecipe" },
+      "description": "Owner-only saved and bookmarked recipes."
+    },
+    "/users/{userId}/stamps/{regionId}": {
+      "schema": { "$ref": "#/entities/PassportStamp" },
+      "description": "Owner-only culinary passport stamps earned by exploring regions."
+    },
+    "/users/{userId}/shoppingList/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Owner-only grocery list items generated in Smart Kitchen."
+    }
+  }
+}
