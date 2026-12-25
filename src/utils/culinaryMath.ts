@@ -4,8 +4,10 @@ import type {
   CulinaryRegion,
   DishRecord,
   MacroProfile,
+  MealPlanEntry,
   PassportStampRecord,
   ShoppingItemRecord,
+  SpiceChallenge,
   StructuredIngredient,
 } from '../types/culinary';
 
@@ -261,3 +263,207 @@ export function toSafeId(raw: string): string {
     .slice(0, 80);
   return cleaned || 'item';
 }
+
+/**
+ * Builds a safe YouTube recipe search URL for any dish name and optional origin.
+ */
+export function buildYouTubeSearchUrl(dishName: string, origin?: string): string {
+  const cleanDish = dishName.trim();
+  const cleanOrigin = origin?.trim() ?? '';
+  const query = [cleanDish, cleanOrigin, 'authentic recipe tutorial']
+    .filter(Boolean)
+    .join(' ');
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+}
+
+export interface ParsedStepTimer {
+  label: string;
+  seconds: number;
+}
+
+/**
+ * Extracts explicit time durations (hours, minutes, seconds) mentioned in a cooking step.
+ */
+export function parseStepTimers(stepText: string): ParsedStepTimer[] {
+  const timers: ParsedStepTimer[] = [];
+  const seenSeconds = new Set<number>();
+  const regex = /\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|hr|minutes?|mins?|min|seconds?|secs?|sec)\b/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(stepText)) !== null) {
+    const value = Number.parseFloat(match[1]);
+    const unitRaw = match[2].toLowerCase();
+    if (!Number.isFinite(value) || value <= 0) continue;
+
+    let seconds = 0;
+    let label = '';
+    if (unitRaw.startsWith('h')) {
+      seconds = Math.round(value * 3600);
+      label = `${match[1]} hr`;
+    } else if (unitRaw.startsWith('m')) {
+      seconds = Math.round(value * 60);
+      label = `${match[1]} min`;
+    } else {
+      seconds = Math.round(value);
+      label = `${match[1]} sec`;
+    }
+
+    if (seconds > 0 && seconds <= 14400 && !seenSeconds.has(seconds)) {
+      seenSeconds.add(seconds);
+      timers.push({ label, seconds });
+    }
+  }
+
+  return timers.slice(0, 3);
+}
+
+/**
+ * Formats seconds cleanly as MM:SS or H:MM:SS for Cook Mode timers.
+ */
+export function formatTimerSeconds(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export interface AggregatedGroceryItem {
+  name: string;
+  amount: number;
+  unit: string;
+  aisle: StructuredIngredient['aisle'];
+  quantityLabel: string;
+  sourceDishes: string[];
+}
+
+/**
+ * Combines overlapping ingredients across a weekly meal plan, excluding pantry staples.
+ */
+export function aggregateMealPlanIngredients(
+  entries: MealPlanEntry[],
+  dishes: DishRecord[],
+  pantry: string[] = []
+): AggregatedGroceryItem[] {
+  const dishMap = new Map<string, DishRecord>(dishes.map((d) => [d.id, d]));
+  const cleanedPantry = pantry.map(normalizeIngredientToken).filter(Boolean);
+  const buckets = new Map<string, AggregatedGroceryItem>();
+
+  for (const entry of entries) {
+    const dish = dishMap.get(entry.dishId);
+    if (!dish) continue;
+    const scaleFactor = Math.max(1, entry.servings) / Math.max(1, dish.baseServings);
+
+    for (const ing of dish.ingredients) {
+      const normName = normalizeIngredientToken(ing.name);
+      if (cleanedPantry.some((p) => normName.includes(p) || p.includes(normName))) {
+        continue;
+      }
+      const normUnit = ing.unit.trim().toLowerCase();
+      const key = `${normName}__${normUnit}`;
+      const scaledAmount = ing.amount > 0 ? ing.amount * scaleFactor : 0;
+
+      const existing = buckets.get(key);
+      if (existing) {
+        existing.amount += scaledAmount;
+        if (!existing.sourceDishes.includes(dish.title)) {
+          existing.sourceDishes.push(dish.title);
+        }
+        existing.quantityLabel = `${scaleQuantity(existing.amount, 1, 1)} ${existing.unit}`.trim();
+      } else {
+        buckets.set(key, {
+          name: ing.name,
+          amount: scaledAmount,
+          unit: ing.unit,
+          aisle: ing.aisle,
+          quantityLabel: `${scaleQuantity(scaledAmount, 1, 1)} ${ing.unit}`.trim(),
+          sourceDishes: [dish.title],
+        });
+      }
+    }
+  }
+
+  return Array.from(buckets.values()).sort(
+    (a, b) => a.aisle.localeCompare(b.aisle) || a.name.localeCompare(b.name)
+  );
+}
+
+/**
+ * Formats grocery list items into an aisle-grouped plain-text export for clipboard or .txt download.
+ */
+export function formatGroceryListText(items: ShoppingItemRecord[]): string {
+  if (items.length === 0) return 'Spice Route Grocery List (empty)';
+  const groups = new Map<string, ShoppingItemRecord[]>();
+  for (const item of items) {
+    const aisle = item.aisle || 'Pantry';
+    const list = groups.get(aisle) ?? [];
+    list.push(item);
+    groups.set(aisle, list);
+  }
+
+  const lines: string[] = ['SPICE ROUTE — GROCERY LIST', '==========================', ''];
+  const sortedAisles = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b));
+  for (const aisle of sortedAisles) {
+    lines.push(`[${aisle.toUpperCase()}]`);
+    for (const item of groups.get(aisle) ?? []) {
+      const check = item.checked ? '[x]' : '[ ]';
+      const qty = item.quantity ? ` — ${item.quantity}` : '';
+      const src = item.sourceDish ? ` (${item.sourceDish})` : '';
+      lines.push(`${check} ${item.name}${qty}${src}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n').trim();
+}
+
+/**
+ * Computes seasonal spice challenges to encourage cross-regional cooking and journaling.
+ */
+export function computeSpiceChallenges(
+  stamps: PassportStampRecord[],
+  savedRecipeCount: number,
+  discoveredDishesCount: number,
+  dishLogsCount: number,
+  regions: CulinaryRegion[]
+): SpiceChallenge[] {
+  const regionMap = new Map<string, CulinaryRegion>(regions.map((r) => [r.id, r]));
+  const continents = new Set<ContinentName>();
+  for (const s of stamps) {
+    const reg = regionMap.get(s.regionId);
+    if (reg) continents.add(reg.continent);
+  }
+
+  return [
+    {
+      id: 'silk-road-tasting',
+      title: 'Silk Road Trail',
+      seasonLabel: 'Seasonal Quest',
+      description: 'Stamp 3 capitals spanning at least 2 continents on your passport.',
+      progress: Math.min(continents.size, 2) + Math.min(stamps.length, 3),
+      target: 5,
+      completed: continents.size >= 2 && stamps.length >= 3,
+    },
+    {
+      id: 'home-chef-journal',
+      title: 'Kitchen Notebook',
+      seasonLabel: 'Craft Challenge',
+      description: 'Log 2 home-cooked dishes or tasting notes in your passport journal.',
+      progress: Math.min(dishLogsCount, 2),
+      target: 2,
+      completed: dishLogsCount >= 2,
+    },
+    {
+      id: 'global-pantry-builder',
+      title: 'Recipe Archivist',
+      seasonLabel: 'Monthly Goal',
+      description: 'Save 3 global recipes and inspect 6 dishes across the Food Explorer.',
+      progress: Math.min(savedRecipeCount, 3) + Math.min(discoveredDishesCount, 6),
+      target: 9,
+      completed: savedRecipeCount >= 3 && discoveredDishesCount >= 6,
+    },
+  ];
+}
+

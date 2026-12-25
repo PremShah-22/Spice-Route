@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, ChefHat, Search } from 'lucide-react';
+import { Bookmark, BookmarkCheck, ChefHat, ExternalLink, Search } from 'lucide-react';
 import DishPhoto from './DishPhoto';
+import { buildYouTubeSearchUrl } from '../utils/culinaryMath';
 import {
   SUPPORTED_LANGUAGES,
   type CulinaryRegion,
@@ -127,9 +128,22 @@ export default function ExplorerView({
               {isGenerating ? 'Crafting...' : 'Generate Recipe'}
             </button>
           </div>
-          <p className="text-xs text-[#6A5F55] dark:text-[#A5988B]">
-            Filter curated plates below, or submit any dish name to craft a fresh recipe in {preferredLanguage}.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6A5F55] dark:text-[#A5988B]">
+            <span>
+              Filter curated plates below, or submit any dish name to craft a fresh recipe in {preferredLanguage}.
+            </span>
+            {search.trim() && (
+              <a
+                href={buildYouTubeSearchUrl(search.trim())}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-medium text-[#C85A26] dark:text-[#E8834F] hover:underline shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Watch “{search.trim()}” on YouTube
+              </a>
+            )}
+          </div>
         </form>
       </div>
 
@@ -241,6 +255,15 @@ export default function ExplorerView({
                       </>
                     )}
                   </button>
+                  <a
+                    href={buildYouTubeSearchUrl(leadDish.title, leadDish.regionName)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#D4CBBC] dark:border-[#342C26] text-xs font-medium hover:border-[#C85A26] hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Watch on YouTube
+                  </a>
                 </div>
               </div>
             </div>
@@ -290,10 +313,16 @@ export default function ExplorerView({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-3 border-t border-[#DED6C8]/80 dark:border-[#26211D] text-xs">
-                      <span className="text-[#6A5F55] dark:text-[#A5988B] truncate">
-                        {dish.keySpices.slice(0, 2).join(' · ')}
-                      </span>
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#DED6C8]/80 dark:border-[#26211D] text-xs">
+                      <a
+                        href={buildYouTubeSearchUrl(dish.title, dish.regionName)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#6A5F55] dark:text-[#A5988B] hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors truncate"
+                      >
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                        YouTube Tutorial
+                      </a>
                       <button
                         type="button"
                         aria-label={isSaved ? `Remove ${dish.title} from saved recipes` : `Save ${dish.title}`}
@@ -321,14 +350,25 @@ export default function ExplorerView({
             Generate a fresh authentic recipe directly with our AI Chef.
           </p>
           {search.trim() && (
-            <button
-              type="button"
-              onClick={() => onGenerateCustomDish(search.trim(), preferredLanguage)}
-              disabled={isGenerating}
-              className="px-5 py-2.5 rounded-lg bg-[#C85A26] text-white text-xs font-medium hover:bg-[#B24D1D] transition-colors cursor-pointer"
-            >
-              {isGenerating ? 'Crafting Recipe...' : `Create Recipe for "${search.trim()}"`}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => onGenerateCustomDish(search.trim(), preferredLanguage)}
+                disabled={isGenerating}
+                className="px-5 py-2.5 rounded-lg bg-[#C85A26] text-white text-xs font-medium hover:bg-[#B24D1D] transition-colors cursor-pointer"
+              >
+                {isGenerating ? 'Crafting Recipe...' : `Create Recipe for "${search.trim()}"`}
+              </button>
+              <a
+                href={buildYouTubeSearchUrl(search.trim())}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#D4CBBC] dark:border-[#342C26] text-xs font-medium hover:border-[#C85A26] hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Watch on YouTube
+              </a>
+            </div>
           )}
         </div>
       )}

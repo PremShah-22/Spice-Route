@@ -51,6 +51,11 @@ const ItineraryRequestSchema = z.object({
   dietary: z.string().trim().max(60).optional().default('No restriction'),
 });
 
+const ScanPantrySchema = z.object({
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  imageBase64: z.string().trim().min(64).max(5_500_000),
+});
+
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -105,6 +110,100 @@ async function callWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T
 
 const app = express();
 app.set('trust proxy', 1);
+
+// Route-scoped higher limit strictly for compressed fridge/pantry photo scanning
+app.post('/api/ai/scan-pantry', express.json({ limit: '6mb' }), async (req: Request, res: Response) => {
+  const parsed = ScanPantrySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please upload a valid JPEG, PNG, or WebP kitchen photo under 4MB.' });
+    return;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      error: 'Gemini API key is not configured. Add GEMINI_API_KEY in Settings > Secrets to scan pantry photos.',
+    });
+    return;
+  }
+
+  const { mimeType, imageBase64 } = parsed.data;
+  const cleanedBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
+  if (!/^[A-Za-z0-9+/=]+$/.test(cleanedBase64)) {
+    res.status(400).json({ error: 'Invalid image encoding. Please try another photo.' });
+    return;
+  }
+
+  try {
+    const interaction = await callWithRetry(() =>
+      ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction:
+          'You are a sharp culinary vision assistant for Spice Route. Identify only real, clearly visible edible ingredients, produce, spices, jars, or pantry staples. Do not invent unseen items.',
+        input: [
+          {
+            type: 'image',
+            mime_type: mimeType,
+            data: cleanedBase64,
+          },
+          {
+            type: 'text',
+            text: 'List up to 16 distinct edible cooking ingredients or spices clearly visible in this photo (short lowercase names, e.g. "garlic", "red onion", "cumin"). Also provide a short confidence note and one global dish suggestion using what you see.',
+          },
+        ],
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              detectedIngredients: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              confidenceNote: { type: 'string' },
+              suggestedDish: { type: 'string' },
+            },
+            required: ['detectedIngredients', 'confidenceNote', 'suggestedDish'],
+          },
+        },
+      })
+    );
+
+    const text = interaction.output_text?.trim();
+    if (!text) {
+      res.status(502).json({ error: 'Could not read ingredients from this photo. Try a brighter angle.' });
+      return;
+    }
+
+    const result = JSON.parse(text) as {
+      detectedIngredients?: unknown;
+      confidenceNote?: unknown;
+      suggestedDish?: unknown;
+    };
+    const detected = Array.isArray(result.detectedIngredients)
+      ? result.detectedIngredients
+          .filter((item): item is string => typeof item === 'string')
+          .map((s) => s.trim().toLowerCase().slice(0, 48))
+          .filter(Boolean)
+          .slice(0, 18)
+      : [];
+
+    res.json({
+      detectedIngredients: Array.from(new Set(detected)),
+      confidenceNote:
+        typeof result.confidenceNote === 'string'
+          ? result.confidenceNote.slice(0, 220)
+          : 'Review and select the items to add to your pantry.',
+      suggestedDish:
+        typeof result.suggestedDish === 'string' ? result.suggestedDish.slice(0, 100) : '',
+    });
+  } catch (error) {
+    sendGeminiError(res, error);
+  }
+});
+
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {

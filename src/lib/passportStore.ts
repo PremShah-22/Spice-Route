@@ -14,13 +14,17 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import type {
+  CommunityDishRecord,
+  DayOfWeek,
+  DishLogEntry,
+  MealPlanEntry,
   PassportProfile,
   PassportStampRecord,
   SavedRecipeRecord,
   ShoppingItemRecord,
   SupportedLanguage,
 } from '../types/culinary';
-import { toSafeId } from '../utils/culinaryMath';
+import { buildYouTubeSearchUrl, toSafeId } from '../utils/culinaryMath';
 
 const LOCAL_KEY = 'spice_route_passport_v2';
 
@@ -29,6 +33,8 @@ export interface PassportStateData {
   savedRecipes: SavedRecipeRecord[];
   stamps: PassportStampRecord[];
   shoppingList: ShoppingItemRecord[];
+  mealPlan: MealPlanEntry[];
+  dishLogs: DishLogEntry[];
 }
 
 export const DEFAULT_PASSPORT_STATE: PassportStateData = {
@@ -51,6 +57,8 @@ export const DEFAULT_PASSPORT_STATE: PassportStateData = {
     },
   ],
   shoppingList: [],
+  mealPlan: [],
+  dishLogs: [],
 };
 
 export function loadLocalPassport(): PassportStateData {
@@ -66,6 +74,8 @@ export function loadLocalPassport(): PassportStateData {
       savedRecipes: Array.isArray(parsed.savedRecipes) ? parsed.savedRecipes : [],
       stamps: Array.isArray(parsed.stamps) ? parsed.stamps : DEFAULT_PASSPORT_STATE.stamps,
       shoppingList: Array.isArray(parsed.shoppingList) ? parsed.shoppingList : [],
+      mealPlan: Array.isArray(parsed.mealPlan) ? parsed.mealPlan : [],
+      dishLogs: Array.isArray(parsed.dishLogs) ? parsed.dishLogs : [],
     };
   } catch {
     return DEFAULT_PASSPORT_STATE;
@@ -128,6 +138,8 @@ export async function loadRemotePassport(
   let savedRecipes: SavedRecipeRecord[] = [];
   let stamps: PassportStampRecord[] = [];
   let shoppingList: ShoppingItemRecord[] = [];
+  let mealPlan: MealPlanEntry[] = [];
+  let dishLogs: DishLogEntry[] = [];
 
   try {
     const q = query(
@@ -201,7 +213,54 @@ export async function loadRemotePassport(
     handleFirestoreError(error, OperationType.LIST, `users/${uid}/shoppingList`);
   }
 
-  return { profile, savedRecipes, stamps, shoppingList };
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'mealPlan'),
+      where('ownerId', '==', uid),
+      limit(40)
+    );
+    const snaps = await getDocs(q);
+    mealPlan = snaps.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        day: (d.day as DayOfWeek) ?? 'Monday',
+        dishId: String(d.dishId ?? ''),
+        dishTitle: String(d.dishTitle ?? ''),
+        servings: typeof d.servings === 'number' ? d.servings : 4,
+        createdAt: formatTs(d.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `users/${uid}/mealPlan`);
+  }
+
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'dishLogs'),
+      where('ownerId', '==', uid),
+      limit(50)
+    );
+    const snaps = await getDocs(q);
+    dishLogs = snaps.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: docSnap.id,
+        title: String(d.title ?? ''),
+        origin: String(d.origin ?? ''),
+        regionId: String(d.regionId ?? 'hyderabad'),
+        rating: typeof d.rating === 'number' ? d.rating : 5,
+        notes: typeof d.notes === 'string' ? d.notes : '',
+        photoUrl: typeof d.photoUrl === 'string' && d.photoUrl ? d.photoUrl : undefined,
+        sharedToCommunity: Boolean(d.sharedToCommunity),
+        createdAt: formatTs(d.createdAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, `users/${uid}/dishLogs`);
+  }
+
+  return { profile, savedRecipes, stamps, shoppingList, mealPlan, dishLogs };
 }
 
 export async function remoteUpdateProfile(
@@ -327,3 +386,140 @@ export async function remoteDeleteShoppingItem(uid: string, itemId: string): Pro
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function remoteAddMealPlanEntry(uid: string, entry: MealPlanEntry): Promise<void> {
+  const safeId = toSafeId(entry.id);
+  const path = `users/${uid}/mealPlan/${safeId}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'mealPlan', safeId), {
+      ownerId: uid,
+      day: entry.day,
+      dishId: toSafeId(entry.dishId),
+      dishTitle: entry.dishTitle.slice(0, 120),
+      servings: Math.min(12, Math.max(1, Math.round(entry.servings))),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function remoteDeleteMealPlanEntry(uid: string, entryId: string): Promise<void> {
+  const safeId = toSafeId(entryId);
+  const path = `users/${uid}/mealPlan/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'mealPlan', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function remoteAddDishLog(uid: string, log: DishLogEntry): Promise<void> {
+  const safeId = toSafeId(log.id);
+  const path = `users/${uid}/dishLogs/${safeId}`;
+  const cleanPhotoUrl =
+    log.photoUrl && log.photoUrl.startsWith('https://') ? log.photoUrl.slice(0, 400) : '';
+  try {
+    await setDoc(doc(db, 'users', uid, 'dishLogs', safeId), {
+      ownerId: uid,
+      title: log.title.slice(0, 120),
+      origin: log.origin.slice(0, 80),
+      regionId: toSafeId(log.regionId || 'hyderabad'),
+      rating: Math.min(5, Math.max(1, Math.round(log.rating))),
+      notes: log.notes.slice(0, 600),
+      photoUrl: cleanPhotoUrl,
+      sharedToCommunity: Boolean(log.sharedToCommunity),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function remoteDeleteDishLog(uid: string, logId: string): Promise<void> {
+  const safeId = toSafeId(logId);
+  const path = `users/${uid}/dishLogs/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'dishLogs', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function loadCommunityDishes(): Promise<CommunityDishRecord[]> {
+  try {
+    const q = query(collection(db, 'communityDishes'), limit(30));
+    const snaps = await getDocs(q);
+    return snaps.docs
+      .map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: docSnap.id,
+          ownerId: String(d.ownerId ?? ''),
+          authorName: String(d.authorName ?? 'Traveler'),
+          title: String(d.title ?? ''),
+          origin: String(d.origin ?? ''),
+          regionId: String(d.regionId ?? 'hyderabad'),
+          notes: String(d.notes ?? ''),
+          youtubeUrl: typeof d.youtubeUrl === 'string' && d.youtubeUrl ? d.youtubeUrl : undefined,
+          createdAt: formatTs(d.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'communityDishes');
+    return [];
+  }
+}
+
+export async function remotePublishCommunityDish(
+  uid: string,
+  authorName: string,
+  log: DishLogEntry
+): Promise<CommunityDishRecord> {
+  const safeId = toSafeId(`comm-${log.id}`);
+  const path = `communityDishes/${safeId}`;
+  const safeTitle = log.title.slice(0, 120);
+  const safeOrigin = log.origin.slice(0, 80);
+  const safeNotes = (log.notes.trim() || `Shared tasting note for ${safeTitle}.`).slice(0, 500);
+  const youtubeUrl = buildYouTubeSearchUrl(safeTitle, safeOrigin).slice(0, 300);
+  const cleanAuthor = (authorName.trim() || 'Spice Explorer').slice(0, 60);
+
+  try {
+    await setDoc(doc(db, 'communityDishes', safeId), {
+      ownerId: uid,
+      authorName: cleanAuthor,
+      title: safeTitle,
+      origin: safeOrigin,
+      regionId: toSafeId(log.regionId || 'hyderabad'),
+      notes: safeNotes,
+      youtubeUrl,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  return {
+    id: safeId,
+    ownerId: uid,
+    authorName: cleanAuthor,
+    title: safeTitle,
+    origin: safeOrigin,
+    regionId: toSafeId(log.regionId || 'hyderabad'),
+    notes: safeNotes,
+    youtubeUrl,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export async function remoteDeleteCommunityDish(dishId: string): Promise<void> {
+  const safeId = toSafeId(dishId);
+  const path = `communityDishes/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'communityDishes', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

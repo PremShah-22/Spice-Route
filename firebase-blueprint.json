@@ -201,6 +201,53 @@
         }
       },
       "required": ["ownerId", "name", "checked", "createdAt"]
+    },
+    "MealPlanEntry": {
+      "title": "MealPlanEntry",
+      "description": "A planned weekly dish entry inside Smart Kitchen.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "day": { "type": "string", "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] },
+        "dishId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dishTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "servings": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "day", "dishId", "dishTitle", "servings", "createdAt"]
+    },
+    "DishLogEntry": {
+      "title": "DishLogEntry",
+      "description": "A private tasting note or home-cooked dish log entry inside the user passport.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "origin": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "regionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "photoUrl": { "type": "string", "maxLength": 400 },
+        "sharedToCommunity": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "origin", "regionId", "rating", "createdAt"]
+    },
+    "CommunityDish": {
+      "title": "CommunityDish",
+      "description": "A sanitized public dish note shared by a verified user with zero PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "origin": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "regionId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "authorName", "title", "origin", "regionId", "notes", "createdAt"]
     }
   },
   "firestore": {
@@ -219,6 +266,18 @@
     "/users/{userId}/shoppingList/{itemId}": {
       "schema": { "$ref": "#/entities/ShoppingItem" },
       "description": "Owner-only grocery list items generated in Smart Kitchen."
+    },
+    "/users/{userId}/mealPlan/{entryId}": {
+      "schema": { "$ref": "#/entities/MealPlanEntry" },
+      "description": "Owner-only weekly meal planner slots."
+    },
+    "/users/{userId}/dishLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DishLogEntry" },
+      "description": "Owner-only personal tasting journal entries."
+    },
+    "/communityDishes/{dishId}": {
+      "schema": { "$ref": "#/entities/CommunityDish" },
+      "description": "Authenticated-read, owner-write public community cookbook dishes without PII."
     }
   }
 }

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChefHat, Sparkles } from 'lucide-react';
+import { ChefHat, ExternalLink, Sparkles } from 'lucide-react';
 import { askAiChef, type ChefResponsePayload } from '../lib/aiClient';
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../types/culinary';
+import { buildYouTubeSearchUrl } from '../utils/culinaryMath';
 
 interface ChefViewProps {
   pantryItems: string[];
@@ -276,13 +277,24 @@ export default function ChefView({
                             {s.whyItFits}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onGenerateRecipeByName(s.name)}
-                          className="px-4 py-2 rounded-lg bg-[#171412] text-[#F4EFE6] dark:bg-[#F4EFE6] dark:text-[#171412] text-xs font-medium hover:bg-[#C85A26] hover:text-white dark:hover:bg-[#C85A26] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          Full Recipe
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <a
+                            href={buildYouTubeSearchUrl(s.name, s.origin)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#D4CBBC] dark:border-[#342C26] text-xs font-medium hover:border-[#C85A26] hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            YouTube
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => onGenerateRecipeByName(s.name)}
+                            className="px-4 py-2 rounded-lg bg-[#171412] text-[#F4EFE6] dark:bg-[#F4EFE6] dark:text-[#171412] text-xs font-medium hover:bg-[#C85A26] hover:text-white dark:hover:bg-[#C85A26] dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Full Recipe
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>

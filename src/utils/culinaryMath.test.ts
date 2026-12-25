@@ -9,6 +9,12 @@ import {
   latLngToVector3,
   formatCoordinates,
   toSafeId,
+  buildYouTubeSearchUrl,
+  parseStepTimers,
+  formatTimerSeconds,
+  aggregateMealPlanIngredients,
+  formatGroceryListText,
+  computeSpiceChallenges,
 } from './culinaryMath';
 import type { CulinaryRegion, DishRecord, PassportStampRecord } from '../types/culinary';
 
@@ -166,3 +172,88 @@ test('formatCoordinates formats N/S/E/W properly', () => {
 test('toSafeId sanitizes Firestore document identifiers', () => {
   assert.equal(toSafeId('Tacos al Pastor! (CDMX)'), 'tacos-al-pastor-cdmx');
 });
+
+test('buildYouTubeSearchUrl encodes dish and optional origin cleanly', () => {
+  const url = buildYouTubeSearchUrl('Hyderabadi Dum Biryani', 'Hyderabad, India');
+  assert.ok(url.startsWith('https://www.youtube.com/results?search_query='));
+  assert.ok(url.includes('Hyderabadi'));
+  assert.ok(url.includes('Biryani'));
+  assert.ok(url.includes('recipe'));
+});
+
+test('parseStepTimers extracts durations and formatTimerSeconds formats cleanly', () => {
+  const timers = parseStepTimers('Simmer for 25 minutes, then rest for 90 seconds before serving.');
+  assert.equal(timers.length, 2);
+  assert.equal(timers[0].seconds, 1500);
+  assert.equal(timers[1].seconds, 90);
+  assert.equal(formatTimerSeconds(1500), '25:00');
+  assert.equal(formatTimerSeconds(3665), '1:01:05');
+});
+
+test('aggregateMealPlanIngredients combines duplicate ingredients across planned meals', () => {
+  const items = aggregateMealPlanIngredients(
+    [
+      {
+        id: 'm1',
+        day: 'Monday',
+        dishId: 'hyderabadi-biryani',
+        dishTitle: 'Hyderabadi Dum Biryani',
+        servings: 4,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'm2',
+        day: 'Thursday',
+        dishId: 'hyderabadi-biryani',
+        dishTitle: 'Hyderabadi Dum Biryani',
+        servings: 2,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    [sampleDish],
+    ['basmati rice']
+  );
+  const chicken = items.find((i) => i.name === 'Chicken thighs');
+  const rice = items.find((i) => i.name === 'Basmati rice');
+  assert.equal(rice, undefined);
+  assert.equal(chicken?.amount, 900);
+  assert.equal(chicken?.quantityLabel, '900 g');
+});
+
+test('formatGroceryListText groups items by aisle', () => {
+  const text = formatGroceryListText([
+    {
+      id: '1',
+      name: 'Saffron threads',
+      quantity: '1 tsp',
+      aisle: 'Spices',
+      checked: false,
+      sourceDish: 'Biryani',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ]);
+  assert.ok(text.includes('[SPICES]'));
+  assert.ok(text.includes('[ ] Saffron threads — 1 tsp (Biryani)'));
+});
+
+test('computeSpiceChallenges tracks seasonal progress accurately', () => {
+  const challenges = computeSpiceChallenges(
+    [
+      {
+        regionId: 'hyderabad',
+        regionName: 'Hyderabad, India',
+        country: 'India',
+        stampedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    3,
+    6,
+    2,
+    sampleRegions
+  );
+  assert.equal(challenges.length, 3);
+  assert.equal(challenges.find((c) => c.id === 'home-chef-journal')?.completed, true);
+  assert.equal(challenges.find((c) => c.id === 'global-pantry-builder')?.completed, true);
+  assert.equal(challenges.find((c) => c.id === 'silk-road-tasting')?.completed, false);
+});
+

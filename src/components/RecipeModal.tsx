@@ -4,14 +4,17 @@ import {
   BookmarkCheck,
   ChefHat,
   Clock,
+  ExternalLink,
   Minus,
+  Play,
   Plus,
   ShoppingBag,
   X,
 } from 'lucide-react';
 import DishPhoto from './DishPhoto';
+import CookModeModal from './CookModeModal';
 import { SUPPORTED_LANGUAGES, type DishRecord, type GeneratedRecipePayload, type SupportedLanguage } from '../types/culinary';
-import { calculateRecipeNutrition, scaleQuantity } from '../utils/culinaryMath';
+import { buildYouTubeSearchUrl, calculateRecipeNutrition, scaleQuantity } from '../utils/culinaryMath';
 import { generateAiRecipe } from '../lib/aiClient';
 
 interface RecipeModalProps {
@@ -48,6 +51,7 @@ export default function RecipeModal({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
+  const [cookModeOpen, setCookModeOpen] = useState(false);
 
   useEffect(() => {
     setServings(dish?.baseServings ?? generated?.baseServings ?? 4);
@@ -61,11 +65,11 @@ export default function RecipeModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !cookModeOpen) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, cookModeOpen]);
 
   if (!dish && !aiVariant) return null;
 
@@ -230,6 +234,23 @@ export default function RecipeModal({
                   <ChefHat className="w-3.5 h-3.5" />
                   {aiLoading ? 'Translating & Adapting...' : `Adapt in ${language}`}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setCookModeOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-[#C85A26] text-white hover:bg-[#B24D1D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  Start Cook Mode
+                </button>
+                <a
+                  href={buildYouTubeSearchUrl(activeTitle, activeOrigin)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-[#D4CBBC] dark:border-[#3A312B] hover:border-[#C85A26] hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Watch on YouTube
+                </a>
               </div>
               {aiError && (
                 <p role="alert" className="text-xs text-[#B3391E] dark:text-[#F09175]">
@@ -400,6 +421,18 @@ export default function RecipeModal({
           </div>
         </div>
       </div>
+
+      {cookModeOpen && (
+        <CookModeModal
+          title={activeTitle}
+          origin={activeOrigin}
+          steps={activeSteps}
+          ingredients={activeIngredients}
+          baseServings={activeBaseServings}
+          servings={servings}
+          onClose={() => setCookModeOpen(false)}
+        />
+      )}
     </div>
   );
 }

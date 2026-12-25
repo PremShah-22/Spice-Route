@@ -107,6 +107,54 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidHttpsUrl(url, maxLen) {
+      return url is string && url.size() <= maxLen && (url == '' || url.matches('^https://.+'));
+    }
+
+    function isValidMealPlanEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'day', 'dishId', 'dishTitle', 'servings', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'day', 'dishId', 'dishTitle', 'servings', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId
+        && data.day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+        && isValidId(data.dishId)
+        && data.dishTitle is string && data.dishTitle.size() >= 1 && data.dishTitle.size() <= 120
+        && data.servings is int && data.servings >= 1 && data.servings <= 12
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDishLogEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'origin', 'regionId', 'rating', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'origin', 'regionId', 'rating',
+          'notes', 'photoUrl', 'sharedToCommunity', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.origin is string && data.origin.size() >= 1 && data.origin.size() <= 80
+        && isValidId(data.regionId)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 600))
+        && (!('photoUrl' in data) || isValidHttpsUrl(data.photoUrl, 400))
+        && (!('sharedToCommunity' in data) || data.sharedToCommunity is bool)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityDish(data, userId) {
+      return data.keys().hasAll(['ownerId', 'authorName', 'title', 'origin', 'regionId', 'notes', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'authorName', 'title', 'origin', 'regionId',
+          'notes', 'youtubeUrl', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.origin is string && data.origin.size() >= 1 && data.origin.size() <= 80
+        && isValidId(data.regionId)
+        && data.notes is string && data.notes.size() >= 1 && data.notes.size() <= 500
+        && (!('youtubeUrl' in data) || isValidHttpsUrl(data.youtubeUrl, 300))
+        && data.createdAt is timestamp;
+    }
+
     // Owner-only Personal Food Passport Profile
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -175,6 +223,53 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'aisle', 'checked', 'sourceDish']);
         allow delete: if isVerified() && isOwner(userId) && isValidId(itemId);
       }
+
+      // Weekly meal planner subcollection
+      match /mealPlan/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(entryId)
+          && isValidMealPlanEntry(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(entryId)
+          && isValidMealPlanEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['day', 'servings']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(entryId);
+      }
+
+      // Personal dish tasting journal subcollection
+      match /dishLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(logId)
+          && isValidDishLogEntry(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(logId)
+          && isValidDishLogEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'origin', 'rating', 'notes', 'photoUrl', 'sharedToCommunity']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(logId);
+      }
+    }
+
+    // Public-to-authenticated Community Cookbook (no PII / owner-verified writes)
+    match /communityDishes/{dishId} {
+      allow get: if isSignedIn() && isValidId(dishId);
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(dishId)
+        && isValidCommunityDish(incoming(), request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(dishId)
+        && existing().ownerId == request.auth.uid
+        && isValidCommunityDish(incoming(), request.auth.uid)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['authorName', 'title', 'origin', 'notes', 'youtubeUrl']);
+      allow delete: if isVerified() && isValidId(dishId)
+        && existing().ownerId == request.auth.uid;
     }
   }
 }

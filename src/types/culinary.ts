@@ -186,3 +186,72 @@ export interface GeneratedRecipePayload {
   steps: string[];
   pairingNote: string;
 }
+
+export type DayOfWeek =
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday'
+  | 'Sunday';
+
+export const DAYS_OF_WEEK: DayOfWeek[] = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+export interface MealPlanEntry {
+  id: string;
+  day: DayOfWeek;
+  dishId: string;
+  dishTitle: string;
+  servings: number;
+  createdAt: string;
+}
+
+export interface DishLogEntry {
+  id: string;
+  title: string;
+  origin: string;
+  regionId: string;
+  rating: number;
+  notes: string;
+  photoUrl?: string;
+  sharedToCommunity?: boolean;
+  createdAt: string;
+}
+
+export interface CommunityDishRecord {
+  id: string;
+  ownerId: string;
+  authorName: string;
+  title: string;
+  origin: string;
+  regionId: string;
+  notes: string;
+  youtubeUrl?: string;
+  createdAt: string;
+}
+
+export interface ScannedPantryResult {
+  detectedIngredients: string[];
+  confidenceNote: string;
+  suggestedDish: string;
+}
+
+export interface SpiceChallenge {
+  id: string;
+  title: string;
+  seasonLabel: string;
+  description: string;
+  progress: number;
+  target: number;
+  completed: boolean;
+}
+

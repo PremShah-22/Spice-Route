@@ -19,11 +19,18 @@ import {
 } from './lib/firebase';
 import {
   DEFAULT_PASSPORT_STATE,
+  loadCommunityDishes,
   loadLocalPassport,
   loadRemotePassport,
+  remoteAddDishLog,
+  remoteAddMealPlanEntry,
   remoteAddStamp,
+  remoteDeleteCommunityDish,
+  remoteDeleteDishLog,
+  remoteDeleteMealPlanEntry,
   remoteDeleteRecipe,
   remoteDeleteShoppingItem,
+  remotePublishCommunityDish,
   remoteSaveRecipe,
   remoteUpdateProfile,
   remoteUpsertShoppingItem,
@@ -33,9 +40,13 @@ import {
 import { generateAiRecipe } from './lib/aiClient';
 import type {
   AppSection,
+  CommunityDishRecord,
   CulinaryRegion,
+  DayOfWeek,
+  DishLogEntry,
   DishRecord,
   GeneratedRecipePayload,
+  MealPlanEntry,
   PassportProfile,
   PassportStampRecord,
   SavedRecipeRecord,
@@ -101,6 +112,15 @@ export default function App() {
   const [openGenerated, setOpenGenerated] = useState<GeneratedRecipePayload | null>(null);
   const [isGeneratingRecipe, setIsGeneratingRecipe] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [communityDishes, setCommunityDishes] = useState<CommunityDishRecord[]>([]);
+  const [gmpQuotaBanner, setGmpQuotaBanner] = useState(false);
+
+  // Listen for Case A Google Maps demo-key quota exceeded events
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaBanner(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
 
   // Sync Tailwind v4 class-based dark mode on <html>
   useEffect(() => {
@@ -130,16 +150,21 @@ export default function App() {
       if (nextUser) {
         setSyncError(null);
         try {
-          const remote = await loadRemotePassport(
-            nextUser.uid,
-            nextUser.displayName || nextUser.email?.split('@')[0] || 'Culinary Explorer'
-          );
+          const [remote, community] = await Promise.all([
+            loadRemotePassport(
+              nextUser.uid,
+              nextUser.displayName || nextUser.email?.split('@')[0] || 'Culinary Explorer'
+            ),
+            loadCommunityDishes(),
+          ]);
           setPassport(remote);
+          setCommunityDishes(community);
         } catch {
           setSyncError('Cloud passport sync encountered a temporary issue. Showing local state.');
         }
       } else {
         setPassport(loadLocalPassport());
+        setCommunityDishes([]);
       }
     });
     return unsub;
@@ -383,6 +408,139 @@ export default function App() {
     }
   };
 
+  const handleAddAggregatedItems = (
+    items: { name: string; quantity: string; aisle: string; sourceDish: string }[]
+  ): number => {
+    const existingNames = new Set(
+      passport.shoppingList.map((i) => i.name.trim().toLowerCase())
+    );
+    const nowIso = new Date().toISOString();
+    const toAdd: ShoppingItemRecord[] = [];
+    for (const item of items) {
+      const key = item.name.trim().toLowerCase();
+      if (!key || existingNames.has(key)) continue;
+      existingNames.add(key);
+      toAdd.push({
+        id: `shop-wk-${toSafeId(item.name)}-${Date.now().toString(36).slice(-4)}-${toAdd.length}`,
+        name: item.name,
+        quantity: item.quantity,
+        aisle: item.aisle,
+        checked: false,
+        sourceDish: item.sourceDish,
+        createdAt: nowIso,
+      });
+    }
+    if (toAdd.length === 0) return 0;
+    setPassport((prev) => ({
+      ...prev,
+      shoppingList: [...toAdd, ...prev.shoppingList],
+    }));
+    if (user) {
+      toAdd.forEach((item) => {
+        remoteUpsertShoppingItem(user.uid, item, true).catch(() => {
+          setSyncError('Could not sync combined grocery item.');
+        });
+      });
+    }
+    return toAdd.length;
+  };
+
+  const handleAddMealPlanEntry = (day: DayOfWeek, dish: DishRecord, servings: number) => {
+    const entry: MealPlanEntry = {
+      id: `meal-${toSafeId(day)}-${toSafeId(dish.id)}-${Date.now().toString(36).slice(-4)}`,
+      day,
+      dishId: dish.id,
+      dishTitle: dish.title,
+      servings,
+      createdAt: new Date().toISOString(),
+    };
+    setPassport((prev) => ({
+      ...prev,
+      mealPlan: [...prev.mealPlan, entry],
+    }));
+    if (user) {
+      remoteAddMealPlanEntry(user.uid, entry).catch(() => {
+        setSyncError('Could not sync weekly meal plan entry.');
+      });
+    }
+  };
+
+  const handleRemoveMealPlanEntry = (id: string) => {
+    setPassport((prev) => ({
+      ...prev,
+      mealPlan: prev.mealPlan.filter((m) => m.id !== id),
+    }));
+    if (user) {
+      remoteDeleteMealPlanEntry(user.uid, id).catch(() => {
+        setSyncError('Could not remove meal plan entry from cloud.');
+      });
+    }
+  };
+
+  const handleAddDishLog = async (payload: {
+    title: string;
+    origin: string;
+    regionId: string;
+    rating: number;
+    notes: string;
+    photoUrl?: string;
+    shareToCommunity: boolean;
+  }) => {
+    const entry: DishLogEntry = {
+      id: `log-${toSafeId(payload.title)}-${Date.now().toString(36).slice(-5)}`,
+      title: payload.title,
+      origin: payload.origin,
+      regionId: payload.regionId,
+      rating: payload.rating,
+      notes: payload.notes,
+      photoUrl: payload.photoUrl,
+      sharedToCommunity: payload.shareToCommunity,
+      createdAt: new Date().toISOString(),
+    };
+    setPassport((prev) => ({
+      ...prev,
+      dishLogs: [entry, ...prev.dishLogs],
+    }));
+    if (user) {
+      remoteAddDishLog(user.uid, entry).catch(() => {
+        setSyncError('Could not sync dish log entry to cloud.');
+      });
+      if (payload.shareToCommunity) {
+        try {
+          const published = await remotePublishCommunityDish(
+            user.uid,
+            passport.profile.displayName || user.displayName || 'Culinary Explorer',
+            entry
+          );
+          setCommunityDishes((prev) => [published, ...prev]);
+        } catch {
+          setSyncError('Dish saved privately, but sharing to Community Cookbook failed.');
+        }
+      }
+    }
+  };
+
+  const handleDeleteDishLog = (id: string) => {
+    setPassport((prev) => ({
+      ...prev,
+      dishLogs: prev.dishLogs.filter((l) => l.id !== id),
+    }));
+    if (user) {
+      remoteDeleteDishLog(user.uid, id).catch(() => {
+        setSyncError('Could not delete dish log from cloud.');
+      });
+    }
+  };
+
+  const handleDeleteCommunityDish = (id: string) => {
+    setCommunityDishes((prev) => prev.filter((c) => c.id !== id));
+    if (user) {
+      remoteDeleteCommunityDish(id).catch(() => {
+        setSyncError('Could not remove community dish.');
+      });
+    }
+  };
+
   const handleGenerateCustomDish = async (
     query: string,
     language: SupportedLanguage = passport.profile.preferredLanguage
@@ -436,6 +594,33 @@ export default function App() {
           stampCount={stampedIds.length}
         />
 
+        {gmpQuotaBanner && (
+          <div
+            role="alert"
+            className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-800 px-5 py-2.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span>
+              Interactive Google Maps features reached the demo quota limit or encountered an auth restriction.{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-medium"
+              >
+                Learn how to resolve quota limits
+              </a>
+              .
+            </span>
+            <button
+              type="button"
+              onClick={() => setGmpQuotaBanner(false)}
+              className="px-2.5 py-1 rounded border border-amber-400 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/50 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         <main className="flex-1">
           {activeSection === 'atlas' && (
             <AtlasView
@@ -477,13 +662,17 @@ export default function App() {
               pantryItems={passport.profile.pantryItems}
               dishes={FEATURED_DISHES}
               shoppingList={passport.shoppingList}
+              mealPlan={passport.mealPlan}
               onAddPantryItem={handleAddPantryItem}
               onRemovePantryItem={handleRemovePantryItem}
               onOpenDish={handleOpenDish}
               onAddShoppingItems={handleAddMissingToShopping}
+              onAddAggregatedItems={handleAddAggregatedItems}
               onAddCustomShoppingItem={handleAddCustomShoppingItem}
               onToggleShoppingItem={handleToggleShoppingItem}
               onDeleteShoppingItem={handleDeleteShoppingItem}
+              onAddMealPlanEntry={handleAddMealPlanEntry}
+              onRemoveMealPlanEntry={handleRemoveMealPlanEntry}
               onGenerateFromPantry={handleGenerateFromPantry}
               isGenerating={isGeneratingRecipe}
             />
@@ -518,6 +707,8 @@ export default function App() {
               regions={CULINARY_REGIONS}
               stamps={passport.stamps}
               savedRecipes={passport.savedRecipes}
+              dishLogs={passport.dishLogs}
+              communityDishes={communityDishes}
               dishes={FEATURED_DISHES}
               onSignIn={handleSignIn}
               onSignOut={handleSignOut}
@@ -525,6 +716,9 @@ export default function App() {
               onToggleFavoriteCuisine={handleToggleFavoriteCuisine}
               onStampRegion={handleStampRegion}
               onRemoveSavedRecipe={handleRemoveSavedRecipe}
+              onAddDishLog={handleAddDishLog}
+              onDeleteDishLog={handleDeleteDishLog}
+              onDeleteCommunityDish={handleDeleteCommunityDish}
               onOpenDish={handleOpenDish}
               onGenerateRecipeByName={(name) => handleGenerateCustomDish(name)}
             />

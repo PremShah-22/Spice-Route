@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Compass, MapPin, Stamp } from 'lucide-react';
+import { Compass, ExternalLink, MapPin, Stamp } from 'lucide-react';
 import DishPhoto from './DishPhoto';
+import TravelMarketMap from './TravelMarketMap';
 import { generateTravelItinerary, type CustomItineraryPayload } from '../lib/aiClient';
 import type { CulinaryRegion } from '../types/culinary';
-import { formatCoordinates } from '../utils/culinaryMath';
+import { buildYouTubeSearchUrl, formatCoordinates } from '../utils/culinaryMath';
 
 interface TravelViewProps {
   regions: CulinaryRegion[];
@@ -138,19 +139,36 @@ export default function TravelView({
             </p>
             <div className="flex flex-wrap gap-2">
               {region.dishNames.map((dish) => (
-                <button
+                <div
                   key={dish}
-                  type="button"
-                  onClick={() => onGenerateDish(`${dish} (${region.country})`)}
-                  className="text-xs px-3 py-1.5 rounded-md bg-white/85 dark:bg-[#241F1B] border border-[#D4CBBC] dark:border-[#342C26] hover:border-[#C85A26] transition-colors cursor-pointer"
+                  className="inline-flex items-center rounded-md bg-white/85 dark:bg-[#241F1B] border border-[#D4CBBC] dark:border-[#342C26] overflow-hidden"
                 >
-                  {dish}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onGenerateDish(`${dish} (${region.country})`)}
+                    className="text-xs px-3 py-1.5 hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors cursor-pointer"
+                  >
+                    {dish}
+                  </button>
+                  <a
+                    href={buildYouTubeSearchUrl(dish, region.country)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Watch ${dish} tutorial on YouTube`}
+                    title={`Watch ${dish} on YouTube`}
+                    className="px-2 py-1.5 border-l border-[#D4CBBC] dark:border-[#342C26] text-[#6A5F55] dark:text-[#A5988B] hover:text-[#C85A26] dark:hover:text-[#E8834F] transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               ))}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Interactive Real Google Maps Market & Street Food Explorer */}
+      <TravelMarketMap region={region} />
 
       {/* Markets & Cooking Techniques */}
       <div className="grid md:grid-cols-2 gap-10 border-b border-[#DED6C8] dark:border-[#26211D] pb-12">

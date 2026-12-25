@@ -67,3 +67,15 @@ export async function generateTravelItinerary(params: {
 }): Promise<CustomItineraryPayload> {
   return postJson<CustomItineraryPayload>('/api/ai/itinerary', params);
 }
+
+export async function scanPantryPhoto(params: {
+  imageBase64: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+}): Promise<{
+  detectedIngredients: string[];
+  confidenceNote: string;
+  suggestedDish: string;
+}> {
+  return postJson('/api/ai/scan-pantry', params);
+}
+
